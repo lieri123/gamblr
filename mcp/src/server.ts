@@ -33,7 +33,7 @@ export function createGamblrServer(store: Store, userId: string): McpServer {
         "list_sports",
         {
             title: "List sports",
-            description: "List sports that have upcoming games, with counts, plus the current server time.",
+            description: "List sports that have upcoming bettable games (moneyline odds for both teams), with counts, plus the current server time.",
             annotations: readOnly,
         },
         () => run(() => svc.listSports())
@@ -46,7 +46,8 @@ export function createGamblrServer(store: Store, userId: string): McpServer {
             description:
                 "Find games and their moneyline odds. All filters are optional and combine with AND. " +
                 "`team` is a case-insensitive substring match, so a city like 'New York' can match several teams across sports. " +
-                "Started games are excluded unless include_started is true.",
+                "Started games are excluded unless include_started is true. " +
+                "Games without moneyline odds for both teams are never listed, because they can't be bet on.",
             inputSchema: {
                 sport: z.string().optional().describe("Sport title, e.g. NBA, NHL, EPL, MLB"),
                 team: z.string().optional().describe("Substring of a team name"),
@@ -123,7 +124,8 @@ export function createGamblrServer(store: Store, userId: string): McpServer {
             title: "Place bet",
             description:
                 "Place a moneyline bet and immediately charge the user's saved card. Irreversible. " +
-                `Stake must be $${MIN_STAKE}-$${MAX_STAKE}; one bet per game; the game must not have started.`,
+                `Stake must be $${MIN_STAKE}-$${MAX_STAKE}; one bet per game; the game must not have started; ` +
+                "the team must have a moneyline price.",
             inputSchema: {
                 game_id: z.string(),
                 team: z.string().describe("Team name exactly as listed on the game"),

@@ -9,8 +9,8 @@ the right bet, at the right stake, charge the card exactly once, and refuse what
 
 | Tool | Kind | What it does |
 | --- | --- | --- |
-| `list_sports` | read | Sports with upcoming games, plus server time |
-| `search_games` | read | Filter by sport / team substring / time window; moneyline odds |
+| `list_sports` | read | Sports with upcoming bettable games, plus server time |
+| `search_games` | read | Filter by sport / team substring / time window; moneyline odds. Games without a moneyline price for both teams are left out, like the app's feed |
 | `get_game` | read | Every market for one game (h2h, spreads, totals) |
 | `quote_payout` | read | Payout and profit for a hypothetical stake (same math as the app's bet modal) |
 | `get_my_profile` | read | Timezone, followed sports, whether a card is saved, stake limits |
@@ -19,10 +19,11 @@ the right bet, at the right stake, charge the card exactly once, and refuse what
 | `place_bet` | write, money | Charge the saved card and record the bet. Irreversible |
 
 Business rules live in `src/service.ts` and match `lib/actions/betting.ts`: $1–$500 stakes,
-one bet per game, no bets on started games, charge first and refund if the insert fails,
+one bet per game, no bets on started games, no bets without a moneyline price (win odds come
+only from the `h2h` market, never spreads or totals), charge first and refund if the insert fails,
 Stripe idempotency key per attempt (so a declined bet can be retried), and the database's
 unique constraint as the final guard against two bets on one game. Each tool error carries a machine-readable `code`
-(`invalid_stake`, `game_started`, `duplicate_bet`, `card_declined`, …).
+(`invalid_stake`, `game_started`, `no_odds`, `duplicate_bet`, `card_declined`, …).
 
 The server runs on one of two backends:
 

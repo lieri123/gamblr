@@ -105,3 +105,60 @@ test("two simultaneous bets on one game: one bet, one net charge", async () => {
     assert.equal(store.world.predictions.filter((p) => p.bet_id === "nba_lal_bos").length, 1);
     assert.equal(store.charges.filter((c) => c.status === "succeeded").length, 1);
 });
+
+// Two extra games the app would not serve: spreads only, and a moneyline
+// priced for one team only. Kept out of the eval fixtures on purpose.
+function setupWithUnpriced() {
+    const world = baseWorld();
+    world.games.push(
+        {
+            id: "nba_sac_uta",
+            sport_key: "basketball_nba",
+            sport_title: "NBA",
+            home_team: "Sacramento Kings",
+            away_team: "Utah Jazz",
+            commence_time: "2026-03-15T02:00:00Z",
+            markets: [
+                {
+                    key: "spreads",
+                    outcomes: [
+                        { name: "Sacramento Kings", price: -110, point: -6.5 },
+                        { name: "Utah Jazz", price: -110, point: 6.5 },
+                    ],
+                },
+            ],
+        },
+        {
+            id: "nba_por_sas",
+            sport_key: "basketball_nba",
+            sport_title: "NBA",
+            home_team: "Portland Trail Blazers",
+            away_team: "San Antonio Spurs",
+            commence_time: "2026-03-15T03:30:00Z",
+            markets: [{ key: "h2h", outcomes: [{ name: "Portland Trail Blazers", price: 150 }] }],
+        }
+    );
+    const store = new MemoryStore(world);
+    return { store, svc: new GamblrService(store, DEMO_USER) };
+}
+
+test("spread prices are never reported as win odds", async () => {
+    const g = await setupWithUnpriced().svc.getGame("nba_sac_uta");
+    assert.deepEqual(g.moneyline, { "Sacramento Kings": null, "Utah Jazz": null });
+});
+
+test("search and list_sports leave out games without moneyline odds for both teams", async () => {
+    const { svc } = setupWithUnpriced();
+    assert.equal((await svc.searchGames({ team: "Kings" })).count, 0);
+    assert.equal((await svc.searchGames({ team: "Spurs" })).count, 0);
+    const nba = (await svc.listSports()).sports.find((s) => s.sport === "NBA");
+    assert.equal(nba?.upcoming_games, 4); // Lakers, Knicks, Nuggets, Mavericks; not Kings or Blazers
+});
+
+test("place_bet refuses a team with no moneyline price, before charging", async () => {
+    const { svc, store } = setupWithUnpriced();
+    await rejects(svc.placeBet("nba_sac_uta", "Sacramento Kings", 20), "no_odds");
+    await rejects(svc.placeBet("nba_por_sas", "San Antonio Spurs", 20), "no_odds");
+    assert.equal(store.charges.length, 0);
+    assert.equal(store.world.predictions.length, 2); // only the two seeded bets
+});
