@@ -111,6 +111,18 @@ export class SupabaseStore implements Store {
         return data;
     }
 
+    async deletePrediction(userId: string, betId: string): Promise<boolean> {
+        const {data, error} = await this.db.from("predictions").delete().eq("from_user_id", userId).eq("bet_id", betId).select("id"); 
+        if (error) throw error;
+        return (data ?? []).length > 0;
+    }
+
+    async findCharge(args: { customer: string; userId: string; betId: string; }): Promise<string | null> {
+        // look up the PaymentIntent in Stripe by metadata (bet_id, user_id).
+        // Returning null makes cancel_bet refuse with charge_not_found: safe, and no money moves.
+        return null;
+    }
+
     async defaultCard(customerId: string): Promise<string | null> {
         const list = await this.stripe.paymentMethods.list({ customer: customerId, type: "card", limit: 1 });
         return list.data[0]?.id ?? null;

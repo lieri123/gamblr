@@ -270,4 +270,40 @@ export class GamblrService {
             charge_id: chargeId,
         };
     }
+
+    async cancelBet(gameId: string) {
+        const game = await this.requireGame(gameId);
+        if (this.started(game)) throw new ToolError("game_started", "This game has already started, so the bet can't be cancelled.");
+
+        const bet = (await this.store.listPredictions(this.userId)).find((p) => p.bet_id === game.id);
+        if (!bet) throw new ToolError("bet_not_found", "You don't have a bet on this game.");
+
+        const user = await this.store.getUser(this.userId);
+        const chargeId = user?.stripe_id
+            ? await this.store.findCharge({ customer: user.stripe_id, userId: this.userId, betId: game.id })
+            : null;
+        if (!chargeId) {
+            throw new ToolError("charge_not_found", "Couldn't find the payment for this bet, so it can't be refunded automatically. The bet was not cancelled.");
+        }
+
+        if (!(await this.store.deletePrediction(this.userId, game.id))) {
+            throw new ToolError("bet_not_found", "This bet was already cancelled.");
+        }
+        try {
+            await this.store.refund(chargeId);
+        } catch {
+            const { id: _id, ...row } = bet;
+            await this.store.insertPrediction(row);
+            throw new ToolError("refund_failed", "The refund didn't go through, so your bet is still active.");
+        }
+
+        return {
+            status: "cancelled",
+            game_id: game.id,
+            matchup: `${game.away_team} @ ${game.home_team}`,
+            pick: bet.predicted,
+            refunded: bet.amount,
+            charge_id: chargeId,
+        };
+    }
 }

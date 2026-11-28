@@ -7,6 +7,7 @@ export interface World {
     games: Game[];
     users: UserRecord[];
     predictions: Prediction[];
+    charges: Charge[];
     /** customer id -> saved card id. A card id starting with "card_declined" always declines. */
     cards: Record<string, string>;
 }
@@ -17,7 +18,9 @@ export interface World {
  */
 export class MemoryStore implements Store {
     readonly world: World;
-    readonly charges: Charge[] = [];
+    get charges(): Charge[]{
+        return this.world.charges; 
+    }
     /** Every idempotency key Stripe has seen, with its first request and outcome. */
     private keys = new Map<string, { amountCents: number; card: string; result: { id: string } | CardError }>();
 
@@ -65,6 +68,20 @@ export class MemoryStore implements Store {
         return structuredClone(row);
     }
 
+    async deletePrediction(userId: string, betId: string): Promise<boolean> {
+        const before = this.world.predictions.length;
+        this.world.predictions = this.world.predictions.filter((p) => !(p.from_user_id === userId && p.bet_id === betId));
+        return this.world.predictions.length < before;
+    }
+
+    async findCharge({ customer, userId, betId }: { customer: string; userId: string; betId: string }): Promise<string | null> {
+        const c = this.charges.find(
+            (x) => x.customer === customer && x.status === "succeeded" && x.metadata.user_id === userId && x.metadata.bet_id === betId
+        );
+
+        return c?.id ?? null;
+    }
+
     async defaultCard(customerId: string): Promise<string | null> {
         return this.world.cards[customerId] ?? null;
     }
@@ -105,7 +122,10 @@ export class MemoryStore implements Store {
     }
 
     async refund(chargeId: string): Promise<void> {
+        
         const c = this.charges.find((x) => x.id === chargeId);
+        if (c?.status === "refunded") throw new Error("charge_already_refunded");
         if (c) c.status = "refunded";
+        
     }
 }

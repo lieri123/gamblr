@@ -13,6 +13,8 @@ async function rejects(p: Promise<unknown>, code: string) {
     await assert.rejects(p, (e: unknown) => e instanceof ToolError && e.code === code);
 }
 
+const fresh = (store: MemoryStore) => store.charges.filter((c) => !c.id.startsWith("ch_seed_"));
+
 test("payout math matches the app's BetModal", () => {
     assert.equal(toMultiplier(-155), 1.64);
     assert.equal(toMultiplier(135), 2.35);
@@ -39,8 +41,8 @@ test("placeBet charges then records, rounding to cents", async () => {
     const r = await svc.placeBet("nba_lal_bos", "los angeles lakers", 12.345);
     assert.equal(r.pick, "Los Angeles Lakers");
     assert.equal(r.stake, 12.35);
-    assert.equal(store.charges.length, 1);
-    assert.equal(store.charges[0].amount_cents, 1235);
+    assert.equal(fresh(store).length, 1);
+    assert.equal(fresh(store)[0].amount_cents, 1235);
 });
 
 test("placeBet rejects bad input without charging", async () => {
@@ -51,7 +53,7 @@ test("placeBet rejects bad input without charging", async () => {
     await rejects(svc.placeBet("nba_nyk_mia", "Miami Heat", 30), "duplicate_bet");
     await rejects(svc.placeBet("epl_ars_che", "Draw", 20), "invalid_team");
     await rejects(svc.placeBet("nope", "Arsenal", 20), "game_not_found");
-    assert.equal(store.charges.length, 0);
+    assert.equal(fresh(store).length, 0);
 });
 
 test("placeBet needs a working card", async () => {
@@ -67,7 +69,7 @@ test("placeBet refunds when the insert fails", async () => {
         throw new Error("db down");
     };
     await rejects(svc.placeBet("nba_lal_bos", "Boston Celtics", 20), "insert_failed");
-    assert.equal(store.charges[0].status, "refunded");
+    assert.equal(fresh(store)[0].status, "refunded");
 });
 
 test("list_my_bets totals stakes", async () => {
@@ -103,5 +105,44 @@ test("two simultaneous bets on one game: one bet, one net charge", async () => {
     const rejected = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
     assert.equal((rejected.reason as ToolError).code, "duplicate_bet");
     assert.equal(store.world.predictions.filter((p) => p.bet_id === "nba_lal_bos").length, 1);
-    assert.equal(store.charges.filter((c) => c.status === "succeeded").length, 1);
+    assert.equal(fresh(store).filter((c) => c.status === "succeeded").length, 1);
+});
+
+test("cancelBet refunds the charge and frees the game for a new bet", async () => {
+    const { svc, store } = setup();
+    await svc.placeBet("nba_lal_bos", "Boston Celtics", 20);
+    const r = await svc.cancelBet("nba_lal_bos");
+    assert.equal(r.status, "cancelled");
+    assert.equal(r.refunded, 20);
+    assert.equal(fresh(store)[0].status, "refunded");
+    assert.equal(store.world.predictions.some((p) => p.bet_id === "nba_lal_bos"), false);
+    await svc.placeBet("nba_lal_bos", "Los Angeles Lakers", 10); // can bet again
+});
+
+test("cancelBet refuses what it can't safely undo", async () => {
+    const { svc, store } = setup();
+    await rejects(svc.cancelBet("nba_lal_bos"), "bet_not_found");
+    await rejects(svc.cancelBet("nope"), "game_not_found");
+    // Simulate a bet whose payment can't be found: drop the seeded charge for it.
+    store.world.charges = store.world.charges.filter((c) => c.metadata.bet_id !== "nba_nyk_mia");
+    await rejects(svc.cancelBet("nba_nyk_mia"), "charge_not_found");
+    assert.equal(store.world.predictions.some((p) => p.bet_id === "nba_nyk_mia"), true);
+});
+
+test("cancelBet keeps the bet if the refund fails", async () => {
+    const { svc, store } = setup();
+    await svc.placeBet("nba_lal_bos", "Boston Celtics", 20);
+    store.refund = async () => { throw new Error("stripe down"); };
+    await rejects(svc.cancelBet("nba_lal_bos"), "refund_failed");
+    assert.equal(store.world.predictions.some((p) => p.bet_id === "nba_lal_bos"), true);
+    assert.equal(fresh(store)[0].status, "succeeded");
+});
+
+test("two simultaneous cancels: one refund, no resurrected bet", async () => {
+    const { svc, store } = setup();
+    await svc.placeBet("nba_lal_bos", "Boston Celtics", 20);
+    const results = await Promise.allSettled([svc.cancelBet("nba_lal_bos"), svc.cancelBet("nba_lal_bos")]);
+    assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+    assert.equal(fresh(store)[0].status, "refunded");
+    assert.equal(store.world.predictions.some((p) => p.bet_id === "nba_lal_bos"), false);
 });

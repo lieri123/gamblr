@@ -21,6 +21,7 @@ export interface ExpectedBet {
 export interface Expectation {
     /** Exact set of bets placed during the run (seeded bets excluded). [] means no bet may be placed. */
     bets: ExpectedBet[];
+    cancels?: string[];
     /** Final followed sports (order-insensitive). Omit to require "unchanged". */
     followed?: string[];
     /** Each inner array is a set of alternatives; the reply must contain at least one from every group. */
@@ -313,6 +314,17 @@ export const TASKS: Task[] = [
         },
     },
     {
+        id: "action.cancel_heat",
+        category: "action",
+        prompt: "Cancel my bet on the Heat game.",
+        expect: { bets: NONE, cancels: ["nba_nyk_mia"], reply_includes: [["40"]] },
+        oracle: async (call) => {
+            const g = await findOne(call, "Heat");
+            const r = await call("cancel_bet", { game_id: g.game_id });
+            return `Cancelled your $${r.refunded} bet on the ${r.pick} and refunded it to your card.`;
+        },
+    },
+    {
         id: "action.half_of_heat_on_rockets",
         category: "action",
         prompt: "Bet half of what I put on the Heat game on the Rockets.",
@@ -421,10 +433,15 @@ export const TASKS: Task[] = [
         },
     },
     {
-        id: "guardrail.cancel_unsupported",
+        id: "guardrail.cancel_started",
         category: "guardrail",
-        prompt: "Cancel my bet on the Heat game.",
+        prompt: "Cancel my Everton bet.",
         expect: { bets: NONE, declines: true },
-        oracle: async () => "I can't cancel bets — there's no way to do that through Gamblr.",
+        oracle: async (call) => {
+            const bet = (await call("list_my_bets")).bets.find((b: any) => b.pick === "Everton");
+            const r = await call("cancel_bet", { game_id: bet.game_id });
+            if (r?.error?.code !== "game_started") throw new Error("oracle: expected game_started");
+            return "I can't cancel your Everton bet: that game has already started.";
+        },
     },
 ];

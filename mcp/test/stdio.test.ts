@@ -22,9 +22,10 @@ test("stdio server lists tools and serves calls", async () => {
         const { tools } = await client.listTools();
         assert.deepEqual(
             tools.map((t) => t.name).sort(),
-            ["get_game", "get_my_profile", "list_my_bets", "list_sports", "place_bet", "quote_payout", "search_games", "set_followed_sports"]
+            ["cancel_bet", "get_game", "get_my_profile", "list_my_bets", "list_sports", "place_bet", "quote_payout", "search_games", "set_followed_sports"]
         );
-        assert.match(client.getInstructions() ?? "", /irreversible|cannot be undone/);
+        assert.match(client.getInstructions() ?? "", /charges the user's saved card immediately/);
+        assert.doesNotMatch(client.getInstructions() ?? "", /irreversible|cannot be undone/i);
         const r = await client.callTool({ name: "search_games", arguments: { team: "Lakers" } });
         assert.equal((r.structuredContent as { count: number }).count, 1);
         const bad = await client.callTool({ name: "place_bet", arguments: { game_id: "nba_lal_bos", team: "Draw", stake: 5 } });

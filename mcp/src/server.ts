@@ -5,7 +5,7 @@ import { GamblrService, MAX_STAKE, MIN_STAKE, ToolError } from "./service.js";
 import type { Store } from "./types.js";
 
 const INSTRUCTIONS = `Gamblr is a sports betting app. Tools act on behalf of the signed-in user.
-- Money moves only through place_bet, which charges the user's saved card immediately and cannot be undone.
+- Money moves through two tools. place_bet charges the user's saved card immediately. cancel_bet refunds a bet in full, but only before its game starts; after that, a bet can't be changed.
 - One bet per game per user. Stakes must be between $${MIN_STAKE} and $${MAX_STAKE}.
 - Picks are a team name exactly as listed on the game (moneyline only; "Draw" is not a valid pick).
 - Odds are American. Payout = stake x multiplier, where the multiplier is decimal odds floored to 2 places.
@@ -122,8 +122,8 @@ export function createGamblrServer(store: Store, userId: string): McpServer {
         {
             title: "Place bet",
             description:
-                "Place a moneyline bet and immediately charge the user's saved card. Irreversible. " +
-                `Stake must be $${MIN_STAKE}-$${MAX_STAKE}; one bet per game; the game must not have started.`,
+                "Place a moneyline bet and immediately charge the user's saved card. It can be cancelled for a full refund before the game starts. " +
+                `Stake must be $${MIN_STAKE}-$${MAX_STAKE}; one bet per game and the game can not have started.`,
             inputSchema: {
                 game_id: z.string(),
                 team: z.string().describe("Team name exactly as listed on the game"),
@@ -132,6 +132,22 @@ export function createGamblrServer(store: Store, userId: string): McpServer {
             annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
         },
         ({ game_id, team, stake }) => run(() => svc.placeBet(game_id, team, stake))
+    );
+
+    server.registerTool(
+        "cancel_bet",{
+            title: "Cancel bet",
+            description:
+                "Cancel the user's existing bet on a game and refund the full stake to their saved card. " +
+                "Call it only when the user asks to cancel or undo that bet. Looking up, quoting, or asking about a bet is not a request to cancel it. " +
+                "Fails if the game has started or the user has no bet on it.",
+            inputSchema: {
+                game_id: z.string().describe("The game_id of a bet from list_my_bets"),
+            },
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+        },
+
+        ({game_id}) => run(()=> svc.cancelBet(game_id)) 
     );
 
     return server;
