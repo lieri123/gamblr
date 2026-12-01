@@ -122,5 +122,19 @@ export function baseWorld(): World {
             },
         ],
         cards: { cus_demo: "card_visa_4242", cus_riley: "card_declined_0002" },
+        charges: [{id:"ch_seed_1",customer:"cus_demo", 
+            amount_cents:4000, 
+            status:"succeeded", 
+            idempotency_key: `bet:${DEMO_USER}:nba_nyk_mia:seed`, 
+            metadata: { bet_id: "nba_nyk_mia", user_id: DEMO_USER, predicted: "Miami Heat" },},
+            {
+            id: "ch_seed_2",
+            customer: "cus_demo",
+            amount_cents: 1500,
+            status: "succeeded",
+            idempotency_key: `bet:${DEMO_USER}:epl_tot_eve:seed`,
+            metadata: { bet_id: "epl_tot_eve", user_id: DEMO_USER, predicted: "Everton" },
+            },
+        ], 
     };
 }

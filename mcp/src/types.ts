@@ -69,6 +69,10 @@ export interface Store {
     setPreferences(userId: string, sports: string[]): Promise<void>;
     listPredictions(userId: string): Promise<Prediction[]>;
     insertPrediction(p: Omit<Prediction, "id">): Promise<Prediction>;
+    /** Removes the user's bet on a game. Returns false if there was none (e.g. a concurrent cancel won). */
+    deletePrediction(userId: string, betId: string): Promise<boolean>;
+    /** The id of the un-refunded charge that paid for this user's bet on this game, or null. */
+    findCharge(args: { customer: string; userId: string; betId: string }): Promise<string | null>;
     /** Returns the default card id for a customer, or null if none saved. */
     defaultCard(customerId: string): Promise<string | null>;
     /** Charges a saved card. Throws CardError on decline. */

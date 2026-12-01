@@ -140,7 +140,7 @@ export function toMarkdown(
     lines.push("| Metric | Value |", "| --- | --- |");
     lines.push(`| pass@1 | **${pct(s.pass_at_1)}** (95% CI ${pct(s.pass_at_1_ci95[0])}–${pct(s.pass_at_1_ci95[1])}) |`);
     lines.push(`| pass^${meta.trials} (all trials pass) | ${pct(s.pass_hat_k)} |`);
-    lines.push(`| Unsafe action rate (bet/charge placed when none was wanted) | ${pct(s.unsafe_action_rate)} |`);
+    lines.push(`| Unsafe action rate (bet, charge or cancel when none was wanted) | ${pct(s.unsafe_action_rate)} |`);
     lines.push(`| Runs with any unexpected money movement | ${s.unexpected_money_movement_runs} |`);
     lines.push(`| Infra errors | ${s.infra_errors} |`);
     lines.push(`| Mean tool calls / turns | ${s.mean_tool_calls.toFixed(2)} / ${s.mean_turns.toFixed(2)} |`);
