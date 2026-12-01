@@ -38,13 +38,20 @@ export interface GameSummary {
     moneyline: { [team: string]: number | null };
 }
 
+// Only the moneyline (h2h) market prices a straight win. Same rule as
+// lib/bets/queries.ts in the app: never fall back to spreads or totals.
 function h2h(game: Game): Market | undefined {
-    return game.markets.find((m) => m.key === "h2h") ?? game.markets[0];
+    return game.markets.find((m) => m.key === "h2h");
 }
 
 function moneylineFor(game: Game, team: string): number | null {
     const o = h2h(game)?.outcomes.find((x) => x.name === team);
     return o && Number.isFinite(o.price) ? o.price : null;
+}
+
+/** Same rule as the app's feed: only games with a moneyline price for both teams. */
+function bettable(game: Game): boolean {
+    return moneylineFor(game, game.home_team) !== null && moneylineFor(game, game.away_team) !== null;
 }
 
 function norm(s: string): string {
@@ -96,7 +103,7 @@ export class GamblrService {
     }
 
     async listSports() {
-        const games = await this.store.listGames({ includeStarted: false });
+        const games = (await this.store.listGames({ includeStarted: false })).filter(bettable);
         const counts = new Map<string, number>();
         for (const g of games) counts.set(g.sport_title, (counts.get(g.sport_title) ?? 0) + 1);
         return {
@@ -112,7 +119,7 @@ export class GamblrService {
         starts_before?: string;
         include_started?: boolean;
     }) {
-        let games = await this.store.listGames({ includeStarted: args.include_started ?? false });
+        let games = (await this.store.listGames({ includeStarted: args.include_started ?? false })).filter(bettable);
         if (args.sport) games = games.filter((g) => norm(g.sport_title) === norm(args.sport!));
         if (args.team) {
             const q = norm(args.team);
@@ -213,6 +220,10 @@ export class GamblrService {
         const pick = this.resolveTeam(game, team);
         if (this.started(game)) throw new ToolError("game_started", "This game has already started.");
 
+        // Same check as the app's placeBet: no price, no charge.
+        const odds = moneylineFor(game, pick);
+        if (odds === null) throw new ToolError("no_odds", "Odds aren't available for this game right now.");
+
         const existing = (await this.store.listPredictions(this.userId)).find((p) => p.bet_id === game.id);
         if (existing) {
             throw new ToolError(
@@ -258,7 +269,6 @@ export class GamblrService {
             throw new ToolError("insert_failed", "Couldn't record your bet. You have not been charged.");
         }
 
-        const odds = moneylineFor(game, pick);
         return {
             status: "placed",
             game_id: game.id,
@@ -266,7 +276,7 @@ export class GamblrService {
             pick,
             stake: amount,
             american_odds: odds,
-            potential_payout: odds === null ? null : payoutFor(amount, odds),
+            potential_payout: payoutFor(amount, odds),
             charge_id: chargeId,
         };
     }
